@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Ghostblock</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <img src="icons/icon48.png" alt="" class="logo">
+  <div class="brand"><h1>Ghostblock</h1><span>Bloqueur de pubs furtif</span></div>
+  <span class="ver" id="ver"></span>
+</header>
+
+<section class="master" id="masterCard">
+  <div>
+    <div class="m-title" id="masterTitle">Protection active</div>
+    <div class="m-sub" id="masterSub">Partout, sans que les sites le voient</div>
+  </div>
+  <button class="switch big" id="master" role="switch" aria-checked="true" aria-label="Protection"></button>
+</section>
+
+<section class="card site" id="siteCard">
+  <div class="host"><img id="favicon" alt="" hidden><span id="host">…</span></div>
+  <div class="row">
+    <span id="siteLabel">Actif sur ce site</span>
+    <button class="switch" id="site" role="switch" aria-checked="true" aria-label="Actif sur ce site"></button>
+  </div>
+</section>
+
+<section class="stats" id="stats">
+  <div class="stat"><b id="sBlocked">–</b><span>pubs bloquées<br>sur cette page</span></div>
+  <div class="stat"><b id="sPopups">–</b><span>onglets pub fermés<br>dans cet onglet</span></div>
+</section>
+<p class="total" id="total"></p>
+
+<section class="card options">
+  <h2>Options</h2>
+  <div class="row">
+    <span>Fermer les pop-ups<br><small>et annuler les redirections pub</small></span>
+    <button class="switch" id="opt-popups" role="switch" aria-label="Fermer les pop-ups"></button>
+  </div>
+  <div class="row">
+    <span>YouTube<br><small>pubs coupées et masquées</small></span>
+    <button class="switch" id="opt-youtube" role="switch" aria-label="YouTube"></button>
+  </div>
+  <div class="row">
+    <span>Compteur sur l'icône</span>
+    <button class="switch" id="opt-badge" role="switch" aria-label="Compteur sur l'icône"></button>
+  </div>
+</section>
+
+<div class="reload" id="reload" hidden>
+  <span>Recharge la page pour appliquer</span>
+  <button id="reloadBtn">Recharger</button>
+</div>
+
+<script src="common.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

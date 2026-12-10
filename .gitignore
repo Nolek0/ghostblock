@@ -1,0 +1,6 @@
+# Chrome writes its compiled rule index here when the extension is loaded unpacked
+ext/_metadata/
+__pycache__/
+*.pyc
+.DS_Store
+test/shots/

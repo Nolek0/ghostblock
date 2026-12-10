@@ -1,0 +1,12 @@
+#masthead-ad,ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,
+ytd-promoted-sparkles-web-renderer,ytd-promoted-video-renderer,ytd-display-ad-renderer,
+ytd-companion-slot-renderer,ytd-player-legacy-desktop-watch-ads-renderer,ytd-action-companion-ad-renderer,
+ytd-statement-banner-renderer,ytd-video-masthead-ad-v3-renderer,ytd-primetime-promo-renderer,
+ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
+ytd-reel-video-renderer:has(.ytd-ad-slot-renderer),ytm-promoted-sparkles-web-renderer,ad-slot-renderer,
+#player-ads,.ytp-ad-overlay-container,.ytp-ad-overlay-slot,.ytp-ad-image-overlay,.ytp-featured-product,
+ytd-merch-shelf-renderer,ytd-enforcement-message-view-model,
+tp-yt-paper-dialog:has(ytd-enforcement-message-view-model){display:none!important}
+/* the ad itself plays (YouTube enforces its length anyway) but is not shown */
+.ad-showing video.html5-main-video,.ad-interrupting video.html5-main-video{opacity:0!important}

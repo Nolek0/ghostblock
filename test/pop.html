@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>pop</title></head><body>
+<p id="txt" style="font-size:40px">Some article text to click on.</p>
+<a id="same" href="/target.html" style="font-size:40px">same-tab link</a><br>
+<a id="blank" href="http://localhost:8765/legit.html" target="_blank" style="font-size:40px">new-tab link</a><br>
+<a id="gm" href="http://localhost:8765/legit.html" target="_blank" style="font-size:40px">gmail-style link</a><br>
+<a id="rd" href="http://localhost:8765/legit.html" target="_blank" style="font-size:40px">third-party redirect link</a><br>
+<button id="btn" style="font-size:40px" onclick="window.open('http://localhost:8765/oauth.html','w','width=400,height=400')">sign in popup</button>
+<script>
+// Gmail swaps the link for its own redirector on mousedown (after pointerdown)
+document.getElementById('gm').addEventListener('mousedown', (e) => { e.currentTarget.href = '/redirect.html?q=' + encodeURIComponent(e.currentTarget.href); });
+document.getElementById('rd').addEventListener('mousedown', (e) => { e.currentTarget.href = 'http://redir.test:8765/redirect.html?q=' + encodeURIComponent(e.currentTarget.href); });
+const s = new URLSearchParams(location.search).get('s');
+if (s === 'popunder') document.addEventListener('click', () => window.open('http://localhost:8765/ad.html?pop'), true);
+if (s === 'tabunder') document.getElementById('same').addEventListener('click', (e) => {
+  e.preventDefault(); window.open(e.currentTarget.href); location.href = 'http://localhost:8765/ad.html?tabunder'; });
+if (s === 'redirect' && !/(^|; )r=1/.test(document.cookie)) { document.cookie = 'r=1; path=/'; setTimeout(() => { location.href = 'https://zqxjkv.cfd/land?x=1'; }, 400); }
+</script>
+<script src="https://adhost-test.org/22/0123456789abcdef0123456789abcdef"></script>
+<script src="https://pn.randomad-test.com/twgoq8TDpez91/87978"></script>
+<script src="https://cdn.rtmark.net/x.js"></script>
+</body></html>

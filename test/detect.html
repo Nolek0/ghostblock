@@ -1,0 +1,182 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>detect</title></head>
+<body>
+<ins class="adsbygoogle" id="slot1" style="display:inline-block;width:300px;height:250px" data-ad-client="ca-pub-0000000000000000" data-ad-slot="1"></ins>
+<script>var ytInitialPlayerResponse = {"responseContext":{},"playabilityStatus":{"status":"OK"},"adPlacements":[1],"playerAds":[1],"x":1};</script>
+<script>
+// Collects raw observations. The harness diffs them between a clean browser and
+// one with the extension: any difference = a signal a site could use to detect it.
+(async () => {
+  const O = {};
+  const EXT = 'chrome-extension://';
+  const T = (ms) => new Promise(r => setTimeout(r, ms));
+  const q = new URLSearchParams(location.search);
+  const clean = document.createElement('iframe');
+  clean.style.display = 'none';
+  document.body.appendChild(clean);
+  const W = clean.contentWindow;
+
+  // 1. Bait elements (classic BlockAdBlock / FuckAdBlock / custom)
+  const baits = {
+    multi: 'pub_300x250 pub_300x250m pub_728x90 text-ad textAd text_ad text_ads text-ads text-ad-links',
+    adsbox: 'adsbox', adbanner: 'ad-banner banner_ad', ads: 'ads ad adsense', placement: 'ad-placement ad-slot',
+    sponsored: 'sponsored-ad promoted-ad', gads: 'adsbygoogle', doubleclick: 'doubleclick'
+  };
+  const baitEls = {};
+  for (const [k, cls] of Object.entries(baits)) {
+    const d = document.createElement('div');
+    d.className = cls; d.innerHTML = '&nbsp;';
+    d.style.cssText = 'width:1px;height:1px;position:absolute;left:-10000px;top:-1000px;';
+    document.body.appendChild(d); baitEls[k] = d;
+  }
+  for (const id of ['ad_box', 'ad-container', 'AdHeader', 'adsense', 'carbonads', 'google_ads_frame']) {
+    const d = document.createElement('div'); d.id = id; d.innerHTML = '&nbsp;';
+    d.style.cssText = 'width:1px;height:1px;position:absolute;left:-10000px;';
+    document.body.appendChild(d); baitEls['id_' + id] = d;
+  }
+  const baitIns = document.createElement('ins'); baitIns.className = 'adsbygoogle';
+  baitIns.style.cssText = 'display:block;width:10px;height:10px'; document.body.appendChild(baitIns); baitEls.ins = baitIns;
+  const baitIfr = document.createElement('iframe'); baitIfr.id = 'google_ads_iframe_/1/test_0';
+  baitIfr.style.cssText = 'width:10px;height:10px'; document.body.appendChild(baitIfr); baitEls.ifr = baitIfr;
+
+  // 2. Ad scripts
+  const loadScript = (src) => new Promise(res => {
+    const s = document.createElement('script'); s.src = src; s.async = true;
+    s.onload = () => res('load'); s.onerror = () => res('error');
+    document.head.appendChild(s); setTimeout(() => res('timeout'), 8000);
+  });
+  const [sA, sG, sS, sT, sF] = await Promise.all([
+    loadScript('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-0000000000000000'),
+    loadScript('https://securepubads.g.doubleclick.net/tag/js/gpt.js'),
+    loadScript('https://static.doubleclick.net/instream/ad_status.js'),
+    loadScript('https://cdn.taboola.com/libtrc/test/loader.js'),
+    loadScript('https://c.amazon-adsystem.com/aax2/apstag.js'),
+  ]);
+  O['script.adsbygoogle'] = sA; O['script.gpt'] = sG; O['script.ad_status'] = sS;
+  O['script.taboola'] = sT; O['script.apstag'] = sF;
+  O['g.adsbygoogle.loaded'] = !!(window.adsbygoogle && window.adsbygoogle.loaded);
+  O['g.adsbygoogle.isArray'] = Array.isArray(window.adsbygoogle);
+  O['g.googletag.apiReady'] = !!(window.googletag && window.googletag.apiReady);
+  O['g.google_ad_status'] = window.google_ad_status;
+  O['g.apstag'] = typeof window.apstag;
+  const keys = (o) => o && typeof o === 'object' ? Object.keys(o).sort().join(',') : String(o);
+  O['g.adsbygoogle.keys'] = keys(window.adsbygoogle);
+  O['g.adsbygoogle.push'] = window.adsbygoogle && typeof window.adsbygoogle.push;
+  O['g.googletag.keys'] = keys(window.googletag);
+  O['g.apstag.keys'] = keys(window.apstag);
+  O['g.google_ad_status.desc'] = JSON.stringify(Object.getOwnPropertyDescriptor(window, 'google_ad_status'));
+  setTimeout(() => { O['g.googletag.apiReady.late'] = !!(window.googletag && window.googletag.apiReady); O['g.googletag.keys.late'] = keys(window.googletag); }, 3000);
+
+  // 3. fetch / xhr / img / iframe to ad hosts
+  const tryFetch = async (url, opt) => {
+    try { const r = await fetch(url, opt); return { ok: true, type: r.type, status: r.status, ext: r.url.includes(EXT) }; }
+    catch (e) { return { ok: false, err: String(e.name), stackExt: String(e.stack).includes(EXT) }; }
+  };
+  O['fetch.nocors.head'] = await tryFetch('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', { method: 'HEAD', mode: 'no-cors' });
+  O['fetch.nocors.get'] = await tryFetch('https://googleads.g.doubleclick.net/pagead/id', { mode: 'no-cors' });
+  O['fetch.cors.get'] = await tryFetch('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js');
+  O['fetch.iframe.nocors'] = await (async () => { try { const r = await W.fetch('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', { mode: 'no-cors' }); return { ok: true, type: r.type }; } catch (e) { return { ok: false }; } })();
+  O['xhr'] = await new Promise(res => {
+    const x = new XMLHttpRequest();
+    x.open('GET', 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js');
+    x.onload = () => res({ ev: 'load', status: x.status, ext: String(x.responseURL).includes(EXT) });
+    x.onerror = () => res({ ev: 'error', status: x.status });
+    x.send(); setTimeout(() => res({ ev: 'timeout' }), 8000);
+  });
+  O['img'] = await new Promise(res => {
+    const i = new Image();
+    i.onload = () => res('load'); i.onerror = () => res('error');
+    i.src = 'https://googleads.g.doubleclick.net/pagead/viewthroughconversion/1/?random=' + Date.now();
+    setTimeout(() => res('timeout'), 8000);
+  });
+  O['iframe'] = await new Promise(res => {
+    const f = document.createElement('iframe'); f.style.cssText = 'width:10px;height:10px';
+    f.onload = () => { let acc; try { void f.contentWindow.document; acc = 'same-origin'; } catch (e) { acc = 'cross'; } res({ ev: 'load', acc, h: f.offsetHeight }); };
+    f.src = 'https://googleads.g.doubleclick.net/pagead/html/r20240101/r20190131/zrt_lookup.html';
+    document.body.appendChild(f); setTimeout(() => res({ ev: 'timeout' }), 8000);
+  });
+
+  await T(800);
+  for (const [k, el] of Object.entries(baitEls)) {
+    const cs = getComputedStyle(el);
+    O['bait.' + k] = [el.offsetHeight, el.offsetWidth, el.clientHeight, cs.display, cs.visibility, cs.opacity, !!el.offsetParent || el.offsetHeight > 0, el.isConnected].join('|');
+  }
+  const slot = document.getElementById('slot1');
+  O['slot.status'] = slot.getAttribute('data-adsbygoogle-status');
+
+  // 4. Native-function integrity
+  const fnStr = (f) => { try { return Function.prototype.toString.call(f); } catch (e) { return 'ERR'; } };
+  const natives = {
+    fetch: [window.fetch, W.fetch], 'JSON.parse': [JSON.parse, W.JSON.parse],
+    'Response.json': [Response.prototype.json, W.Response.prototype.json],
+    'XHR.open': [XMLHttpRequest.prototype.open, W.XMLHttpRequest.prototype.open],
+    'Fn.toString': [Function.prototype.toString, W.Function.prototype.toString],
+    'Element.remove': [Element.prototype.remove, W.Element.prototype.remove],
+    'setTimeout': [setTimeout, W.setTimeout],
+    'defineProperty': [Object.defineProperty, W.Object.defineProperty],
+  };
+  for (const [k, [a, b]] of Object.entries(natives)) {
+    O['native.' + k] = (fnStr(a) === fnStr(b)) && a.name === b.name && a.length === b.length && /\[native code\]/.test(fnStr(a)) && !Object.prototype.hasOwnProperty.call(a, 'prototype') === !Object.prototype.hasOwnProperty.call(b, 'prototype');
+  }
+  // descriptor shape of hooked props
+  const desc = (o, k) => { const d = Object.getOwnPropertyDescriptor(o, k); return d ? ['value' in d ? 'data' : 'acc', d.writable, d.enumerable, d.configurable].join(',') : 'none'; };
+  O['desc.JSON.parse'] = desc(JSON, 'parse');
+  O['desc.Response.json'] = desc(Response.prototype, 'json');
+  O['desc.ytInitialPlayerResponse'] = desc(window, 'ytInitialPlayerResponse');
+  O['yt.prunedTest'] = (() => { const r = JSON.parse('{"adPlacements":[1],"playerAds":[1],"x":1}'); return Object.keys(r).join(','); })();
+
+  O['yt.inlineKeys'] = Object.keys(window.ytInitialPlayerResponse || {}).join(',');
+  O['yt.realPrune'] = Object.keys(JSON.parse('{"responseContext":{},"videoDetails":{},"adPlacements":[],"playerAds":[]}')).join(',');
+  // cross-realm toString (clean iframe made at t=0, and one made now)
+  const late = document.createElement('iframe'); document.body.appendChild(late); const L = late.contentWindow;
+  for (const [nm, R2] of [['early', W], ['late', L], ['frames0', window.frames[0]]]) {
+    O['xrealm.' + nm + '.JSON.parse'] = R2.Function.prototype.toString.call(JSON.parse);
+    O['xrealm.' + nm + '.Response.json'] = R2.Function.prototype.toString.call(Response.prototype.json);
+    O['xrealm.' + nm + '.toString'] = R2.Function.prototype.toString.call(Function.prototype.toString);
+    O['xrealm.' + nm + '.rev'] = Function.prototype.toString.call(R2.JSON.parse) + ' / ' + Function.prototype.toString.call(R2.Function.prototype.toString);
+  }
+  O['toString.self'] = Function.prototype.toString.toString() + ' / ' + Function.prototype.toString.toString.toString();
+  O['toString.bound'] = Function.prototype.toString.call(JSON.parse.bind(null));
+  O['toString.err'] = (() => { try { Function.prototype.toString.call({}); } catch (e) { return e.constructor.name + ':' + e.message + ':' + String(e.stack).includes(EXT); } })();
+  O['proto.chain'] = Object.getPrototypeOf(JSON.parse) === Function.prototype && JSON.parse instanceof Function;
+  // V8 structured stack (getFileName) leak
+  { const pst = Error.prepareStackTrace; Error.prepareStackTrace = (e, cs) => cs.map(c => String(c.getFileName())).join('|');
+    try { JSON.parse('{bad'); } catch (e) { O['stack.pst.JSON.parse'] = String(e.stack).includes(EXT); }
+    try { Response.prototype.json.call({}); } catch (e) { O['stack.pst.json'] = String(e.stack).includes(EXT); }
+    try { Function.prototype.toString.call(1); } catch (e) { O['stack.pst.toString'] = String(e.stack).includes(EXT); }
+    Error.prepareStackTrace = pst; }
+
+  // 5. Stack traces leaking an extension URL
+  const stackOf = (f) => { try { f(); return 'none'; } catch (e) { return String(e.stack); } };
+  O['stack.JSON.parse'] = stackOf(() => JSON.parse('{bad')).includes(EXT);
+  O['stack.JSON.parse.sym'] = stackOf(() => JSON.parse(Symbol())).includes(EXT);
+  O['stack.fetch'] = await fetch(Symbol()).then(() => false, e => String(e.stack).includes(EXT)).catch(() => 'x');
+  O['stack.Response.json'] = await new Response('{bad').json().then(() => false, e => String(e.stack).includes(EXT));
+  O['stack.json.illegal'] = stackOf(() => Response.prototype.json.call({})).includes(EXT);
+
+  // 6. Global leaks / DOM / styles
+  const extraGlobals = Object.getOwnPropertyNames(window).filter(k => !(k in W)).filter(k => !['adsbygoogle', 'googletag', 'google_ad_status', 'apstag', 'ytInitialPlayerResponse'].includes(k)).sort();
+  O['globals.extra'] = extraGlobals.join(',');
+  O['dom.styleSheets'] = document.styleSheets.length;
+  O['dom.adopted'] = document.adoptedStyleSheets.length;
+  O['dom.htmlAttrs'] = Array.from(document.documentElement.attributes).map(a => a.name).join(',');
+  O['dom.headChildren'] = Array.from(document.head.children).map(e => e.tagName + (e.src ? '' : '')).filter(t => t !== 'SCRIPT').join(',');
+  O['dom.headDetail'] = Array.from(document.head.children).filter(e => e.tagName !== 'SCRIPT').map(e => e.outerHTML.slice(0, 90)).join(' || ');
+  O['dom.iframes'] = Array.from(document.querySelectorAll('iframe')).map(f => [f.id, f.name, f.style.display || getComputedStyle(f).display, (f.parentElement || {}).tagName, (f.src || '').replace(/[?#].*/, '').slice(0, 70)].join(':')).join(' , ');
+  O['dom.bodyShadow'] = Array.from(document.querySelectorAll('*')).filter(e => e.shadowRoot).length;
+  O['perf.extUrls'] = performance.getEntriesByType('resource').filter(e => e.name.includes(EXT)).length;
+  O['chrome.runtime'] = typeof (window.chrome && window.chrome.runtime && window.chrome.runtime.sendMessage);
+
+  // 7. Probe web-accessible resources by known extension ID
+  const id = q.get('extid');
+  if (id) {
+    O['probe.war'] = await fetch(`chrome-extension://${id}/surrogates/noop.js`).then(() => 'reachable', () => 'blocked');
+    O['probe.manifest'] = await fetch(`chrome-extension://${id}/manifest.json`).then(() => 'reachable', () => 'blocked');
+  }
+
+  await T(3200);
+  window.__obs = O;
+  window.__done = true;
+})();
+</script>
+</body></html>
