@@ -7,6 +7,10 @@ const CLICK_WINDOW = 1500;   // ms: a new tab/navigation this close to a click i
 const clicks = new Map();    // tabId -> last trusted click {t, kind, href, blank, mod, page}
 const pending = new Map();   // new tabId -> {src, t} awaiting a real URL (opened as about:blank)
 const opened = new Map();    // src tabId -> time a page-opened tab appeared (tab-under signal)
+const born = new Map();      // tabId -> tabId of the page that opened it
+const killed = new Set();    // tabs being closed by us
+const wanted = new Set();    // page-opened tabs the user asked for (the link or button they clicked)
+const handled = new Map();   // tabId -> time a tab-under was put back (its blocked ad navigation is already dealt with)
 
 let lists = null;
 const load = async () => {
@@ -61,12 +65,18 @@ const apply = () => (applying = applying.then(async () => {
   try {
     await chrome.declarativeNetRequest.updateEnabledRulesets(S.enabled ? { enableRulesetIds: ['net'] } : { disableRulesetIds: ['net'] });
     const old = await chrome.declarativeNetRequest.getDynamicRules();
-    await chrome.declarativeNetRequest.updateDynamicRules({
-      removeRuleIds: old.map((r) => r.id),
-      // paused sites: everything in their pages (and their frames) is allowed
-      addRules: S.paused.length ? [{ id: 1, priority: 1000, action: { type: 'allowAllRequests' },
-        condition: { requestDomains: S.paused, resourceTypes: ['main_frame', 'sub_frame'] } }] : []
-    });
+    const add = [];
+    if (S.paused.length) {
+      // paused sites: everything in their pages (and their frames) is allowed...
+      add.push({ id: 1, priority: 1000, action: { type: 'allowAllRequests' },
+        condition: { requestDomains: S.paused, resourceTypes: ['main_frame', 'sub_frame'] } });
+      // ...and so are the pages they open or send themselves to (no "blocked" page nobody cleans up)
+      add.push({ id: 2, priority: 1000, action: { type: 'allow' },
+        condition: { initiatorDomains: S.paused, resourceTypes: ['main_frame'] } });
+    }
+    // pop-up killer off: ad pages open like any page instead of landing on Chrome's "blocked" page
+    if (!S.popups) add.push({ id: 3, priority: 1000, action: { type: 'allow' }, condition: { resourceTypes: ['main_frame'] } });
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map((r) => r.id), addRules: add });
     const reg = await chrome.scripting.getRegisteredContentScripts();
     if (reg.length) await chrome.scripting.unregisterContentScripts({ ids: reg.map((r) => r.id) });
     if (S.enabled) {
@@ -113,7 +123,7 @@ const recentClick = (tabId) => {
   return c && Date.now() - c.t < CLICK_WINDOW ? c : null;
 };
 
-const killTab = (tabId) => chrome.tabs.remove(tabId).catch(() => {});
+const killTab = (tabId) => { killed.add(tabId); return chrome.tabs.remove(tabId).catch(() => {}); };
 
 chrome.runtime.onMessage.addListener((m, sender) => {
   if (m && m.k === 'c' && sender.tab) clicks.set(sender.tab.id, { ...m, t: Date.now() });
@@ -138,20 +148,24 @@ const judgeNewTab = async (tabId, src, url) => {
   }
   if (c.kind === 'link') {
     if (sameSite(url, c.href)) {          // the link the user clicked: keep (watch for a tab-under on the source)
+      wanted.add(tabId);
       if (!c.blank && !c.mod) sameTabOpen.set(src, { tabId, t: Date.now() });
       return;
     }
     // a new tab the user asked for (target=_blank link, Ctrl/Cmd-click) that goes through a link redirector:
     // the site's own (Gmail -> google.com/url, Facebook -> l.facebook.com) or one carrying the clicked address
-    if ((c.blank || c.mod) && (sameSite(url, c.page) || carries(url, c.href))) return;
+    if ((c.blank || c.mod) && (sameSite(url, c.page) || carries(url, c.href))) return wanted.add(tabId);
     return kill(tabId);                   // click hijacked to open something else: popunder
   }
   if (c.kind === 'other' && !sameSite(url, c.page)) return kill(tabId); // click on plain content
   // buttons/controls (downloads, sign-in popups...): allowed unless listed
+  if (c.kind === 'control') wanted.add(tabId);
 };
 
 chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => {
   opened.set(d.sourceTabId, Date.now());
+  born.set(d.tabId, d.sourceTabId);
+  chrome.storage.session.set({ ['b' + d.tabId]: d.sourceTabId }).catch(() => {}); // survives worker restarts
   if (!isWeb(d.url)) { pending.set(d.tabId, { src: d.sourceTabId, t: Date.now() }); return; }
   judgeNewTab(d.tabId, d.sourceTabId, d.url);
 });
@@ -172,6 +186,7 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (d) => {
     const tabUnder = Date.now() - (opened.get(d.tabId) || 0) < CLICK_WINDOW;
     if (tabUnder || isBad(d.url)) {
       clicks.delete(d.tabId);
+      handled.set(d.tabId, Date.now());
       let copy = sameTabOpen.get(d.tabId);
       if (!copy) { await new Promise((r) => setTimeout(r, 300)); copy = sameTabOpen.get(d.tabId); } // copy tab not judged yet
       if (copy && Date.now() - copy.t < CLICK_WINDOW * 2) killTab(copy.tabId);
@@ -181,24 +196,42 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (d) => {
   }
 });
 
-// A page-pushed navigation to an ad domain was blocked by the network rules.
-const lastGood = new Map();   // tabId -> last committed top-level URL that is not an ad
+// A top-level navigation to an ad domain was blocked by the network rules. Never leave Chrome's
+// "blocked by an extension" page on screen: put the tab back on the page it was showing, or close it
+// when it only ever existed for the ad.
+const lastGood = new Map();   // tabId -> {url, t}: last committed top-level page that is not an ad
 const restored = new Map();   // tabId -> time of last restore (loop guard)
+const RESTORE_DELAY = 150;    // ms: let the error page commit first, or it can win over our navigation
 chrome.webNavigation.onErrorOccurred.addListener(async (d) => {
-  if (d.frameId !== 0 || !/ERR_BLOCKED_BY_CLIENT/.test(d.error || '') || recentClick(d.tabId)) return;
+  if (d.frameId !== 0 || !/ERR_BLOCKED_BY_CLIENT/.test(d.error || '')) return;
   await Promise.all([load(), ready]);
-  if (!S.enabled || !S.popups) return;
+  if (!S.enabled || !S.popups || !isBad(d.url)) return;  // not blocked by us (another extension's business)
+  if (killed.has(d.tabId) || Date.now() - (handled.get(d.tabId) || 0) < 3000) return;
   const t = await chrome.tabs.get(d.tabId).catch(() => null);
   if (!t) return;
-  // the worker may have been restarted (memory lost): the tab's committed URL is the page we left
-  const key = 'g' + d.tabId;
-  const stored = (await chrome.storage.session.get(key).catch(() => ({})))[key];
-  const prev = isWeb(t.url) && !isBad(t.url) && t.url !== d.url ? t.url : (lastGood.get(d.tabId) || stored);
-  if (!prev) { if (t.openerTabId !== undefined) { count(t.openerTabId, 'popups'); killTab(d.tabId); } return; } // popup sent to an ad domain
-  if (Date.now() - (restored.get(d.tabId) || 0) < 10000) return;            // don't fight a redirect loop
+  // the worker may have been restarted since (memory lost): fall back on session storage
+  const st = await chrome.storage.session.get(['g' + d.tabId, 'b' + d.tabId]).catch(() => ({}));
+  let prev = lastGood.get(d.tabId) || st['g' + d.tabId];
+  if (typeof prev === 'string') prev = { url: prev, t: 0 };
+  const src = born.has(d.tabId) ? born.get(d.tabId) : st['b' + d.tabId];   // set when a page opened the tab
+  const clicked = !!recentClick(d.tabId);   // the user clicked an ad link (fake download button) in this tab
+  const looping = !clicked && Date.now() - (restored.get(d.tabId) || 0) < 10000;
+  // nothing shown yet, or opened by a page and either bouncing back to ads or a relay page the user
+  // neither asked for nor used: the tab only exists for the ad
+  const adTab = !prev || (src !== undefined && (looping ||
+    (!wanted.has(d.tabId) && !clicks.has(d.tabId) && Date.now() - prev.t < 5000)));
+  if (adTab) {
+    // not the window's last tab: closing that would close the window
+    if ((await chrome.tabs.query({ windowId: t.windowId }).catch(() => [])).length > 1) {
+      count(src ?? t.openerTabId ?? d.tabId, 'popups');
+      killTab(d.tabId);
+    }
+    return;
+  }
+  if (looping) return;                      // the page keeps sending itself to the ad: don't fight it
   restored.set(d.tabId, Date.now());
   count(d.tabId, 'redirects');
-  setTimeout(() => chrome.tabs.update(d.tabId, { url: prev }).catch(() => {}), 400); // forced redirect: put the page back
+  setTimeout(() => chrome.tabs.update(d.tabId, { url: prev.url }).catch(() => {}), RESTORE_DELAY);
 });
 
 // Site-specific cosmetic rules (EasyList / uBO), injected as a user stylesheet:
@@ -209,8 +242,9 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
   if (d.frameId === 0) tabIcon(d.tabId, d.url);
   if (!S.enabled || gbPaused(S, d.frameId === 0 ? d.url : await tabUrl(d.tabId))) return;
   if (d.frameId === 0 && !isBad(d.url)) {
-    lastGood.set(d.tabId, d.url);
-    chrome.storage.session.set({ ['g' + d.tabId]: d.url }).catch(() => {}); // survives worker restarts
+    const g = { url: d.url, t: Date.now() };
+    lastGood.set(d.tabId, g);
+    chrome.storage.session.set({ ['g' + d.tabId]: g }).catch(() => {}); // survives worker restarts
   }
   const parts = hostOf(d.url).split('.');
   let sels = [];
@@ -223,4 +257,8 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
   chrome.scripting.insertCSS({ target: { tabId: d.tabId, frameIds: [d.frameId] }, css, origin: 'USER' }).catch(() => {});
 });
 
-chrome.tabs.onRemoved.addListener((id) => { clicks.delete(id); pending.delete(id); opened.delete(id); sameTabOpen.delete(id); lastGood.delete(id); restored.delete(id); chrome.storage.session.remove(['g' + id, 'k' + id]).catch(() => {}); });
+chrome.tabs.onRemoved.addListener((id) => {
+  for (const m of [clicks, pending, opened, sameTabOpen, lastGood, restored, born, handled, wanted]) m.delete(id);
+  setTimeout(() => killed.delete(id), 5000);
+  chrome.storage.session.remove(['g' + id, 'k' + id, 'b' + id]).catch(() => {});
+});

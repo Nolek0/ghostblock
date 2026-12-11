@@ -36,6 +36,9 @@ règle « tout autoriser » pour les sites en pause, scripts YouTube / iframes p
   là où tu as cliqué. Redirection forcée vers une régie : bloquée, la page d'origine est remise.
   Les vrais liens `target=_blank` et les popups de connexion (OAuth) passent, y compris quand le site fait passer
   le lien par sa propre redirection (Gmail → `google.com/url?q=…`, Facebook → `l.facebook.com`…).
+  Jamais de page Chrome « bloqué par une extension » qui reste à l'écran : un onglet qui n'existe que pour la
+  pub (faux bouton « Télécharger », popup, page relais) est fermé ; un onglet où tu étais revient sur sa page.
+  Site en pause ou option pop-ups coupée : les pages pub ne sont plus bloquées du tout (elles s'ouvrent normalement).
 - **YouTube** (`yt-skip.js` + `yt.css`) : YouTube impose désormais la durée de la pub côté serveur. Si on retire
   la pub des données du lecteur (ou qu'on l'accélère), la vidéo reste sur un **écran noir** aussi longtemps que la
   pub, et YouTube affiche « La lecture de votre vidéo se bloque ? » (= bloqueur détecté). Mesuré dans `yt_play.py`.
@@ -60,8 +63,11 @@ règle « tout autoriser » pour les sites en pause, scripts YouTube / iframes p
 - `popup_test.py` : captures de la fenêtre (sombre / clair / site en pause / protection en pause) et vérifie que
   chaque interrupteur change vraiment ce que fait l'extension (règles, scripts, pubs neutralisées au rechargement).
   Ouvre aussi la fenêtre comme un vrai clic sur l'icône pour lire le compteur de la page.
-- `pop_test.py` : 8 scénarios (popunder sur lien, popunder sur texte, tab-under, redirection forcée vers `.cfd`,
-  lien `target=_blank` légitime, popup de connexion légitime, lien façon Gmail passant par une redirection), sans/avec extension. Pilote Chrome en CDP brut
+- `pop_test.py` : 14 scénarios (popunder sur lien, popunder sur texte, tab-under, redirection forcée vers `.cfd`,
+  lien `target=_blank` légitime, popup de connexion légitime, lien façon Gmail passant par une redirection,
+  faux bouton « Télécharger » vers un domaine pub listé (nouvel onglet, même onglet, 2 clics), popup direct ou via
+  page relais, site ouvert par toi qui renvoie vers une pub), sans/avec extension. Le domaine pub (werefilledwit.org)
+  pointe vers le serveur de test local : jamais contacté. `TRACE=0.1` affiche les onglets toutes les 0,1 s. Pilote Chrome en CDP brut
   (Playwright se bloque avec le service worker de l'extension). Il faut `pip install websocket-client`.
 
 Pour relancer (il faut Playwright : `pip install playwright && python -m playwright install chromium`) :

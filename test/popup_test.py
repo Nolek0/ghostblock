@@ -8,7 +8,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path
 os.makedirs(OUT, exist_ok=True)
 run.serve()
 EID = run.ext_id(run.EXT)
-br = Browser(run.EXT, port=9395, extra=['--host-resolver-rules=MAP *.test 127.0.0.1', '--enable-unsafe-extension-debugging'])
+br = Browser(run.EXT, port=9395, extra=['--host-resolver-rules=MAP *.test 127.0.0.1, MAP werefilledwit.org 127.0.0.1', '--enable-unsafe-extension-debugging'])
 fails = 0
 def check(name, ok, detail=''):
     global fails
@@ -23,12 +23,17 @@ try:
     state = lambda: sw.js('''(async () => ({
         rulesets: await chrome.declarativeNetRequest.getEnabledRulesets(),
         scripts: (await chrome.scripting.getRegisteredContentScripts()).map(s => s.id + (s.excludeMatches ? '(-' + s.excludeMatches.length + ')' : '')),
-        dynamic: (await chrome.declarativeNetRequest.getDynamicRules()).map(r => r.action.type + ':' + (r.condition.requestDomains || []).join('|')),
+        dynamic: (await chrome.declarativeNetRequest.getDynamicRules()).map(r => r.action.type + ':' + (r.condition.requestDomains || []).join('|') + (r.condition.initiatorDomains ? '<' + r.condition.initiatorDomains.join('|') : '')),
         settings: (await chrome.storage.local.get('settings')).settings || null }))()''')
     st = state(); print('at install:', st)
     check('rules on, scripts registered after install', st['rulesets'] == ['net'] and sorted(st['scripts']) == ['gb-adframe', 'gb-yt'])
 
     page = br.page(); page.call('Page.enable'); page.call('Network.enable')
+    def ad_redirect():
+        # the page sends itself to a listed ad domain (werefilledwit.org, mapped to the test server)
+        page.call('Page.navigate', url='http://news.test:8765/pop.html?s=none'); time.sleep(1.5)
+        page.js("location.href = 'http://werefilledwit.org:8765/ad.html?nav'"); time.sleep(2)
+        return page.js('location.host')   # ad host: the ad page opened / news.test: blocked and put back
     def neutralized_on_reload():
         page.take_events(); page.call('Page.navigate', url='http://news.test:8765/pop.html?s=none'); time.sleep(2.5)
         return sum(1 for e in page.take_events() if e.get('method') == 'Network.requestWillBeSent'
@@ -79,16 +84,20 @@ try:
     p, tid = open_popup('dark')
     p.js('document.getElementById("site").click()'); time.sleep(1.5)
     st = state(); shot(p, '3_site_paused.png')
-    check('pause on this site -> allow-all rule for news.test', st['dynamic'] == ['allowAllRequests:news.test'], str(st['dynamic']))
+    check('pause on this site -> allow rules for news.test', st['dynamic'] == ['allowAllRequests:news.test', 'allow:<news.test'], str(st['dynamic']))
     check('pause on this site -> YouTube script excludes it', 'gb-yt(-2)' in st['scripts'], str(st['scripts']))
     check('reload banner shown', p.js('!document.getElementById("reload").hidden') is True)
     n = neutralized_on_reload()
     check('paused site: page reloads with its ad scripts untouched', n == 0, f'{n} neutralized')
+    h = ad_redirect()
+    check('paused site: its ad redirect opens normally (no blocked page)', h == 'werefilledwit.org:8765', h)
     p.js('document.getElementById("site").click()'); time.sleep(1.5)
     st = state()
     check('resume on this site -> no dynamic rule', st['dynamic'] == [], str(st['dynamic']))
     n = neutralized_on_reload()
     check('resumed site: the 3 ad scripts are neutralized again', n == 3, f'{n} neutralized')
+    h = ad_redirect()
+    check('resumed site: ad redirect blocked, page put back', h == 'news.test:8765', h)
 
     p.js('document.getElementById("master").click()'); time.sleep(1.5)
     st = state(); shot(p, '4_master_off.png')
@@ -105,9 +114,14 @@ try:
     check('YouTube option off -> only ad-frame script', st['scripts'] == ['gb-adframe'], str(st['scripts']))
     p.js('document.getElementById("opt-youtube").click()'); time.sleep(1.5)
     p.js('document.getElementById("opt-popups").click()'); time.sleep(1.0)
-    check('popups option saved', state()['settings']['popups'] is False)
+    st = state()
+    check('popups option saved', st['settings']['popups'] is False)
+    check('popups off -> ad pages allowed (no blocked page)', st['dynamic'] == ['allow:'], str(st['dynamic']))
+    h = ad_redirect()
+    check('popups off: ad redirect opens normally', h == 'werefilledwit.org:8765', h)
     p.js('document.getElementById("opt-popups").click()'); time.sleep(1.0)
-    check('popups option restored', state()['settings']['popups'] is True)
+    st = state()
+    check('popups option restored', st['settings']['popups'] is True and st['dynamic'] == [], str(st['dynamic']))
     close(tid)
 finally:
     br.close()

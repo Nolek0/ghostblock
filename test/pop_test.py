@@ -16,6 +16,13 @@ CASES = [  # name, query, element to click, tabs expected WITH the extension
     ('legit sign-in popup button','none',     '#btn',   ['oauth', 'pop']),
     ('Gmail-style redirect link', 'none',     '#gm',    ['legit', 'pop']),
     ('third-party redirect link', 'none',     '#rd',    ['legit', 'pop']),
+    # ad pages blocked by the network rules: never leave Chrome's "blocked" page behind
+    ('fake download, new tab',    'none',     '#adb',   ['pop']),
+    ('fake download, same tab',   'none',     '#ads',   ['pop']),
+    ('fake download, 2 clicks',   'none',     '#ads*2', ['pop']),
+    ('popup straight to ad site', 'adpop',    '#txt',   ['pop']),
+    ('popup via relay page',      'adrelay',  '#txt',   ['pop']),
+    ('opened site bounces to ad', 'none',     '#bl',    ['bounce', 'pop']),
 ]
 def name_of(u):
     if 'pop.html' in u: return 'pop'
@@ -34,7 +41,7 @@ def targets(port):
 mode = os.environ.get('MODE', 'both')
 for with_ext in {'ext': (True,), 'clean': (False,)}.get(mode, (False, True)):
     port = 9333 + with_ext
-    args = [CH, '--headless', f'--remote-debugging-port={port}', f'--user-data-dir={tempfile.mkdtemp()}', '--no-first-run', '--host-resolver-rules=MAP *.test 127.0.0.1', 'about:blank']
+    args = [CH, '--headless', f'--remote-debugging-port={port}', f'--user-data-dir={tempfile.mkdtemp()}', '--no-first-run', '--window-size=1280,900', '--host-resolver-rules=MAP *.test 127.0.0.1, MAP werefilledwit.org 127.0.0.1', 'about:blank']
     if with_ext: args += [f'--disable-extensions-except={run.EXT}', f'--load-extension={run.EXT}']
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
@@ -51,12 +58,20 @@ for with_ext in {'ext': (True,), 'clean': (False,)}.get(mode, (False, True)):
             tab.call('Page.navigate', url=B + '/target.html'); time.sleep(0.8)
             tab.js("document.cookie = 'r=; max-age=0; path=/'")
             tab.call('Page.navigate', url=B + '/pop.html?s=' + q); time.sleep(1.2)
-            if sel:
+            sel, _, times = (sel or '').partition('*')
+            for n in range(int(times or 1) if sel else 0):
+                if n: time.sleep(2.5)
                 r = tab.js(f'(() => {{ const r = document.querySelector("{sel}").getBoundingClientRect(); return [r.x, r.y, r.height]; }})()')
                 x, y = r[0] + 10, r[1] + r[2] / 2
+                if os.environ.get('TRACE'): print('      click', sel, (round(x), round(y)), 'viewport', tab.js('[innerWidth, innerHeight]'), 'hits', tab.js(f'(document.elementFromPoint({x}, {y}) || {{}}).id'), flush=True)
                 for typ in ('mousePressed', 'mouseReleased'):
                     tab.call('Input.dispatchMouseEvent', type=typ, x=x, y=y, button='left', clickCount=1)
-            time.sleep(3.5)
+            if os.environ.get('TRACE'):   # TRACE=1: which tabs exist, every half second
+                step = float(os.environ.get('TRACE')) if os.environ.get('TRACE') not in ('', '1') else 0.5
+                for k in range(int(3.5 / step)):
+                    time.sleep(step); print(f'      {step * (k + 1):.1f}s', [t['url'].replace('http://', '')[:45] for t in targets(port)], flush=True)
+            else:
+                time.sleep(3.5)
             tab.ws.close()
             tabs = sorted(name_of(t['url']) for t in targets(port))
             good = tabs == sorted(exp); ok += good

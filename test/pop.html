@@ -4,6 +4,9 @@
 <a id="blank" href="http://localhost:8765/legit.html" target="_blank" style="font-size:40px">new-tab link</a><br>
 <a id="gm" href="http://localhost:8765/legit.html" target="_blank" style="font-size:40px">gmail-style link</a><br>
 <a id="rd" href="http://localhost:8765/legit.html" target="_blank" style="font-size:40px">third-party redirect link</a><br>
+<a id="adb" href="http://werefilledwit.org:8765/ad.html?dl" target="_blank" rel="noopener" style="font-size:40px">fake download (new tab)</a><br>
+<a id="ads" href="http://werefilledwit.org:8765/ad.html?dl" style="font-size:40px">fake download (same tab)</a><br>
+<a id="bl" href="http://localhost:8765/bounce.html" target="_blank" style="font-size:40px">site that bounces to an ad</a><br>
 <button id="btn" style="font-size:40px" onclick="window.open('http://localhost:8765/oauth.html','w','width=400,height=400')">sign in popup</button>
 <script>
 // Gmail swaps the link for its own redirector on mousedown (after pointerdown)
@@ -13,6 +16,9 @@ const s = new URLSearchParams(location.search).get('s');
 if (s === 'popunder') document.addEventListener('click', () => window.open('http://localhost:8765/ad.html?pop'), true);
 if (s === 'tabunder') document.getElementById('same').addEventListener('click', (e) => {
   e.preventDefault(); window.open(e.currentTarget.href); location.href = 'http://localhost:8765/ad.html?tabunder'; });
+// werefilledwit.org: real ad domain on the list (mapped to this test server, never contacted)
+if (s === 'adpop') document.addEventListener('click', () => window.open('http://werefilledwit.org:8765/ad.html?pop'), true);
+if (s === 'adrelay') document.addEventListener('click', () => window.open('/redirect.html?q=' + encodeURIComponent('http://werefilledwit.org:8765/ad.html?relay')), true);
 if (s === 'redirect' && !/(^|; )r=1/.test(document.cookie)) { document.cookie = 'r=1; path=/'; setTimeout(() => { location.href = 'https://zqxjkv.cfd/land?x=1'; }, 400); }
 </script>
 <script src="https://adhost-test.org/22/0123456789abcdef0123456789abcdef"></script>
