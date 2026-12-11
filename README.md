@@ -1,11 +1,16 @@
 # Ghostblock : bloqueur de pubs furtif (Chrome, MV3)
 
-## Installer
-1. Ouvre `chrome://extensions`
-2. Active **Mode développeur** (en haut à droite)
-3. **Charger l'extension non empaquetée** → choisis le dossier `ext/`
+## Installer (2 minutes)
+1. Télécharge **[ghostblock.zip](https://github.com/Nolek0/ghostblock/releases/latest/download/ghostblock.zip)**
+   et dézippe-le (double-clic). Range le dossier `ghostblock` là où il restera (Documents par exemple) :
+   Chrome le relit à chaque démarrage, il ne faut pas le supprimer.
+2. Ouvre `chrome://extensions` (copie-colle dans la barre d'adresse)
+3. Active **Mode développeur** (en haut à droite)
+4. **Charger l'extension non empaquetée** → choisis le dossier `ghostblock`
+5. Épingle l'icône : pièce de puzzle en haut à droite → punaise à côté de Ghostblock
 
-4. Épingle l'icône : pièce de puzzle en haut à droite → punaise à côté de Ghostblock
+Mise à jour : retélécharge le zip, remplace le dossier, puis ↻ sur Ghostblock dans `chrome://extensions`.
+Depuis le code source : pareil, avec le dossier `ext/` du dépôt.
 
 ## Utiliser (clic gauche sur l'icône)
 - **Protection** : interrupteur général. En pause, plus rien n'est bloqué nulle part et l'icône devient grise.
@@ -81,3 +86,8 @@ python test/rules_match.py
 ```
 `gen_rules.py` régénère `ext/rules.json`, `ext/data/` (domaines + règles cosmétiques) et la section `adframe.css`
 du manifest, à partir de `lists/easylist.txt` et `lists/ubo_filters.txt`.
+
+## Crédits
+Listes de filtres : [EasyList](https://easylist.to/) (GPLv3 / CC BY-SA 3.0) et
+[uBlock filters](https://github.com/uBlockOrigin/uAssets) (GPLv3). `lists/` en contient une copie ;
+`ext/rules.json` et `ext/data/` en sont générés par `gen_rules.py`.
