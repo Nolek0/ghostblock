@@ -67,19 +67,21 @@ def redir(p): return {"type": "redirect", "redirect": {"extensionPath": "/surrog
 tp = {"domainType": "thirdParty", "excludedInitiatorDomains": ["youtube.com", "youtube-nocookie.com", "youtubekids.com"]}
 G = sorted(generic)
 
-# shady/third-party ad networks from the lists: neutralise everything they serve
-add(1, redir("noop.js"),    {**tp, "requestDomains": G, "resourceTypes": ["script"]})
+# Ad networks from the lists. Stealth first: their SCRIPTS always run (a site checks that its ad library
+# and its anti-adblock vendor loaded and defined their globals: Aternos -> Snigel `adngin`, Ad-Shield on
+# html-load.com...). Only what they show is neutralised: frames (cross-origin, the page can't look inside),
+# images, video. Popups/redirects they open are handled by background.js. Requests a page can observe
+# failing (script, fetch/XHR, websocket) are never blocked.
 add(1, redir("blank.html"), {**tp, "requestDomains": G, "resourceTypes": ["sub_frame"]})
 add(1, redir("1x1.gif"),    {**tp, "requestDomains": G, "resourceTypes": ["image"]})
-add(1, {"type": "block"},   {**tp, "requestDomains": G, "resourceTypes": ["media", "object", "ping", "websocket", "other"]})
+add(1, {"type": "block"},   {**tp, "requestDomains": G, "resourceTypes": ["media", "object", "ping", "other"]})
 # navigations pushed by a page (popups, redirects) to ad domains. Typed URLs have no initiator -> not blocked.
 add(1, {"type": "block"},   {**tp, "requestDomains": G + sorted(popup), "resourceTypes": ["main_frame"]})
-# throwaway TLDs: everything, third-party only
-add(1, redir("noop.js"),    {**tp, "requestDomains": BAD_TLDS, "resourceTypes": ["script"]})
+# throwaway TLDs: same treatment, third-party only
 add(1, redir("blank.html"), {**tp, "requestDomains": BAD_TLDS, "resourceTypes": ["sub_frame"]})
 add(1, redir("1x1.gif"),    {**tp, "requestDomains": BAD_TLDS, "resourceTypes": ["image"]})
-add(1, {"type": "block"},   {**tp, "requestDomains": BAD_TLDS, "resourceTypes": ["main_frame", "xmlhttprequest", "media", "ping", "websocket", "other"]})
-# rotating-domain networks recognised by URL shape (third-party scripts / frames)
+add(1, {"type": "block"},   {**tp, "requestDomains": BAD_TLDS, "resourceTypes": ["main_frame", "media", "ping", "other"]})
+# rotating-domain networks recognised by URL shape (third-party frames; their scripts run, see above)
 # Chrome caps each compiled regex at 2 KB and silently skips bigger ones: a counted repeat like [0-9a-f]{32}
 # is expanded 32 times, so the hashes are matched as "at least N hex chars" instead. Check: test/regex_check.py
 SHAPES = [
@@ -89,7 +91,6 @@ SHAPES = [
     r"^https?://[a-z]{2}\.[a-z0-9-]+\.[a-z]{2,10}/[A-Za-z0-9]{12,14}/[0-9]{3,7}$",  # in-page push / popunder loader
 ]
 for rx in SHAPES:
-    add(2, redir("noop.js"),    {**tp, "regexFilter": rx, "resourceTypes": ["script"]})
     add(2, redir("blank.html"), {**tp, "regexFilter": rx, "resourceTypes": ["sub_frame"]})
 # link-shortener ad gateways rewriting every outbound link
 add(2, redir("noop.js"), {**tp, "urlFilter": "||cdn.ouo.io/js/full-page-script.js", "resourceTypes": ["script"]})

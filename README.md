@@ -28,11 +28,21 @@ règle « tout autoriser » pour les sites en pause, scripts YouTube / iframes p
   normalement, donc le site voit exactement les mêmes globals, iframes et réponses réseau.
   Seul le **contenu des iframes pub** (cross-origin, illisible par le site) est rendu invisible (`adframe.css`),
   et les images/vidéos des régies sont neutralisées. Pour le site, ça ressemble à un emplacement pub non rempli.
+  Le cadre caché prend le thème clair/sombre du site (lu dans un monde isolé, invisible pour la page) : sinon
+  Chrome dessine un rectangle blanc derrière une pub claire sur un site sombre. Test visuel : `test/darkframe.html`.
+- **Pubs dessinées dans la page** (pas dans une iframe) par les bibliothèques qu'on laisse tourner : barre ancre et
+  vignette AdSense, puces pub dans le texte (`google-anno`), interstitiels et lecteurs vidéo GPT (Voltax/STN),
+  barre collante Snigel. Liste `GENERIC_HIDE` de `background.js`, en `opacity:0` + clics désactivés, sur tous les
+  sites. Les formats plein écran laissent passer les clics (sinon la page serait bloquée par une pub invisible).
 - **Widgets natifs (Taboola, Outbrain, MGID…)** : le loader tourne, les serveurs de contenu sont coupés.
-- **Régies louches (sites de téléchargement, streaming…)** : ~50 000 domaines pub tirés d'EasyList + uBlock filters,
-  les extensions de domaine jetables (`.cfd`, `.sbs`, `.cyou`…) et les formes d'URL des régies qui changent de
-  domaine tous les jours (Adsterra, popunders, push). Les scripts sont remplacés par un no-op (leur `onload` se
-  déclenche quand même), les iframes par une page vide, les images par un gif 1×1.
+- **Toutes les autres régies** : ~50 000 domaines pub tirés d'EasyList + uBlock filters, les extensions de domaine
+  jetables (`.cfd`, `.sbs`, `.cyou`…) et les formes d'URL des régies qui changent de domaine tous les jours
+  (Adsterra, popunders, push). **Leurs scripts tournent normalement**, sur tous les sites : un site vérifie que sa
+  régie et son anti-adblock se sont chargés (Aternos → Snigel `adngin`, Ad-Shield sur `html-load.com`), et un
+  script remplacé par un no-op se voit tout de suite. Seul ce qu'elles affichent est neutralisé : iframes → page
+  vide (cross-origin, le site ne peut pas regarder dedans), images → gif 1×1, vidéos coupées. Rien de ce que la
+  page peut voir échouer (script, fetch/XHR, websocket) n'est bloqué. Les pop-ups qu'elles ouvrent sont fermés
+  par `background.js` (ci-dessous).
 - **Règles cosmétiques par site** (≈8 500 sites, ex. `nxbrew.net##.code-block`) : feuille de style utilisateur en
   `opacity:0` + clics désactivés, sans toucher aux dimensions (les tests d'appâts ne voient rien).
 - **Popunders / tab-unders / redirections forcées** (`background.js` + `clicks.js`) : les clics sont suivis dans un
