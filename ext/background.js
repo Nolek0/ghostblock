@@ -54,6 +54,41 @@ const killerOn = (url) => S.enabled && S.popups && !gbPaused(S, url);
 const tabUrl = async (tabId) => ((await chrome.tabs.get(tabId).catch(() => null)) || {}).url || '';
 
 const ADFRAME = fetch(chrome.runtime.getURL('data/adframe.json')).then((r) => r.json());
+// domains whose frames adframe.css hides ("*://*.doubleclick.net/*" -> "doubleclick.net")
+const CREATIVE = ADFRAME.then((m) => new Set(m.map((p) => p.replace(/^\*:\/\/(\*\.)?/, '').replace(/\/\*$/, ''))));
+const isCreative = async (u) => {
+  const set = await CREATIVE, parts = hostOf(u).split('.');
+  for (let i = 0; i < parts.length - 1; i++) if (set.has(parts.slice(i).join('.'))) return true;
+  return false;
+};
+
+// ---------- hidden ad frames must not show a white (or black) box ----------
+// Chrome paints an opaque backdrop behind a frame whose color-scheme differs from the page's: a dark site
+// showing a light ad gets a white rectangle, even with the ad's content at opacity 0. Inside the frame,
+// prefers-color-scheme follows the OS, not the site, so the frame can't guess: we read the site's scheme
+// in an isolated world (invisible to the page) and force it on the hidden frame.
+const siteScheme = async (tabId) => {
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId, frameIds: [0] }, world: 'ISOLATED',
+    func: () => {
+      const pick = (v) => {
+        v = String(v || '').toLowerCase();
+        const d = /\bdark\b/.test(v), l = /\blight\b/.test(v);
+        if (d && l) return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        return d ? 'dark' : l ? 'light' : '';
+      };
+      const m = document.querySelector('meta[name="color-scheme"]');
+      return pick(getComputedStyle(document.documentElement).colorScheme) || pick(m && m.content) || 'light';
+    }
+  }).catch(() => [{}]);
+  return r && r.result === 'dark' ? 'dark' : 'light';
+};
+const matchScheme = async (tabId, frameId) => {
+  const s = await siteScheme(tabId);
+  chrome.scripting.insertCSS({ target: { tabId, frameIds: [frameId] }, origin: 'USER',
+    css: `:root{color-scheme:only ${s}!important}` }).catch(() => {});
+};
+
 const GREY = { 16: 'icons/off16.png', 32: 'icons/off32.png' };
 const COLOR = { 16: 'icons/icon16.png', 32: 'icons/icon32.png' };
 
@@ -127,6 +162,12 @@ const killTab = (tabId) => { killed.add(tabId); return chrome.tabs.remove(tabId)
 
 chrome.runtime.onMessage.addListener((m, sender) => {
   if (m && m.k === 'c' && sender.tab) clicks.set(sender.tab.id, { ...m, t: Date.now() });
+});
+// surrogates/blank.html (an ad frame we replaced) asks for the site's color scheme
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (!m || m.k !== 'scheme' || !sender.tab || sender.id !== chrome.runtime.id) return;
+  siteScheme(sender.tab.id).then(reply);
+  return true;
 });
 
 const sameTabOpen = new Map(); // src tabId -> {tabId, t}: link clicked in same tab but page opened it in a new one
@@ -234,6 +275,16 @@ chrome.webNavigation.onErrorOccurred.addListener(async (d) => {
   setTimeout(() => chrome.tabs.update(d.tabId, { url: prev.url }).catch(() => {}), RESTORE_DELAY);
 });
 
+// Ads that an ad library (now left running, for stealth) draws straight into the page instead of a frame:
+// GPT slots rendered in the page (outstream video, e.g. the Voltax / STN player Snigel puts on Aternos),
+// AdSense's anchor bar (its own light background, drawn outside the ad frame) and its in-text ad chips.
+// Full-screen formats (GPT interstitial, AdSense vignette) cover the whole page: hidden, they would still
+// swallow every click, so their content gets pointer-events:none too (the ad frame inherits it).
+const GENERIC_HIDE = ['[id^="google_ads_iframe_"][id$="__container__"]', 'stn-player', 'voltax-player',
+  'ins.adsbygoogle[data-anchor-status]', '#google-anno-sa', '.google-aiuf', '.google-anno-sc',
+  'ins[id^="gpt_unit_"]', 'ins[id^="gpt_unit_"] *', 'ins.adsbygoogle[data-vignette-loaded]', 'ins.adsbygoogle[data-vignette-loaded] *',
+  '.snigel-adhesive', '.snigel-adhesive *'];   // Snigel's sticky bottom bar (Aternos and every Snigel site)
+
 // Site-specific cosmetic rules (EasyList / uBO), injected as a user stylesheet:
 // not in document.styleSheets, and opacity keeps layout/offset metrics intact for bait checks.
 chrome.webNavigation.onCommitted.addListener(async (d) => {
@@ -241,13 +292,14 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
   const [{ cosmetic }] = await Promise.all([load(), ready]);
   if (d.frameId === 0) tabIcon(d.tabId, d.url);
   if (!S.enabled || gbPaused(S, d.frameId === 0 ? d.url : await tabUrl(d.tabId))) return;
+  if (d.frameId !== 0 && await isCreative(d.url)) matchScheme(d.tabId, d.frameId);
   if (d.frameId === 0 && !isBad(d.url)) {
     const g = { url: d.url, t: Date.now() };
     lastGood.set(d.tabId, g);
     chrome.storage.session.set({ ['g' + d.tabId]: g }).catch(() => {}); // survives worker restarts
   }
   const parts = hostOf(d.url).split('.');
-  let sels = [];
+  let sels = d.frameId === 0 ? GENERIC_HIDE : [];
   for (let i = 0; i < parts.length - 1; i++) {
     const s = cosmetic[parts.slice(i).join('.')];
     if (s) sels = sels.concat(s);
